@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" conte // 检测页面刷新
+    window.addEventListener('beforeunload', function(e) {
+    console.log("页面即将刷新/关闭"); }); // 全局阻止表单提交
+    document.addEventListener('submit', function(e) {
+    console.log("检测到表单提交，已阻止", e.target); e.preventDefault(); return
+    false; }); // 全局阻止键盘提交（Enter键）
+    document.addEventListener('keydown', function(e) { if (e.key === 'Enter' &&
+    (e.target.tagName === 'SELECT' || e.target.tagName === 'BUTTON')) {
+    console.log("阻止Enter键提交", e.target); e.preventDefault(); return false;
+    } });width=device-width, initial-scale=1.0" />
+    <title>Brainfuck机器人迷宫游戏</title>
+    <link rel="stylesheet" href="css/style.css" />
+    <!-- CodeMirror CSS -->
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/monokai.min.css"
+    />
+  </head>
+  <body>
+    <div class="container">
+      <!-- 内存条显示区域 -->
+      <div class="memory-section">
+        <h3>内存条</h3>
+        <div class="memory-container">
+          <div class="memory-scroll">
+            <div class="memory-cells" id="memoryCells"></div>
+          </div>
+          <div class="memory-pointer" id="memoryPointer">↑</div>
+        </div>
+      </div>
+
+      <!-- 主内容区域 -->
+      <div class="main-content">
+        <!-- 代码编辑器区域 -->
+        <div class="editor-section">
+          <h3>Brainfuck代码编辑器</h3>
+          <textarea
+            id="codeEditor"
+            placeholder="在这里输入Brainfuck代码..."
+          ></textarea>
+        </div>
+
+        <!-- 迷宫和机器人区域 -->
+        <div class="maze-section">
+          <h3>迷宫界面</h3>
+          <div class="controls">
+            <select id="groupSelect" class="group-select">
+              <option value="">选择分组...</option>
+            </select>
+            <button type="button" id="startBtn" class="control-btn">
+              开始
+            </button>
+            <button
+              type="button"
+              id="fastForwardBtn"
+              class="control-btn"
+              style="display: none"
+            >
+              快进
+            </button>
+            <button type="button" id="pauseBtn" class="control-btn">
+              暂停
+            </button>
+            <button type="button" id="stepBtn" class="control-btn">
+              单步执行
+            </button>
+            <select id="speedSelect" class="speed-select" style="display: none">
+              <option value="1000">慢速</option>
+              <option value="500" selected>中速</option>
+              <option value="100">快速</option>
+              <option value="50">极速</option>
+            </select>
+            <div class="front-cell-info">
+              前方方块: <span id="frontCellType">0</span>
+            </div>
+          </div>
+          <div class="maze-container">
+            <canvas id="mazeCanvas" width="512" height="512"></canvas>
+          </div>
+          <div class="status-info">
+            <div>机器人位置: <span id="robotPos">(0,0)</span></div>
+            <div>机器人方向: <span id="robotDir">北</span></div>
+            <div>执行状态: <span id="execStatus">等待开始</span></div>
+            <div>指令指针: <span id="instrPointer">0</span></div>
+            <div>当前分组: <span id="currentGroupName">(未选择)</span></div>
+          </div>
+          <div style="margin-top: 8px">
+            <a href="/scoreboard.html" target="_blank">查看提交记录榜单</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CodeMirror JS -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/brainfuck/brainfuck.min.js"></script>
+
+    <!-- 项目JS文件 -->
+    <script src="js/brainfuck.js"></script>
+    <script src="js/maze.js"></script>
+    <script src="js/robot.js"></script>
+    <script src="js/ui.js"></script>
+    <script src="js/levels.js"></script>
+    <script src="js/main.js"></script>
+
+    <script>
+      // 检测页面刷新
+      window.addEventListener("beforeunload", function (e) {
+        console.log("页面即将刷新/关闭");
+      });
+
+      const DEFAULT_API_PORT = 3001;
+      function detectApiBase() {
+        // 如果当前页面端口是5500（Live Server），API在3001端口
+        // 如果当前页面端口是3001（Node服务器），API在同一端口
+        const currentPort = window.location.port;
+        if (currentPort === "5500") {
+          return `http://localhost:${DEFAULT_API_PORT}`;
+        }
+        return `http://localhost:${DEFAULT_API_PORT}`;
+      }
+      const API_BASE = detectApiBase();
+      const api = (u) => API_BASE + u;
+
+      // 添加全局变量到window
+      window.detectApiBase = detectApiBase;
+      let CURRENT_GROUP_ID = null;
+      let CURRENT_GROUP_NAME = null;
+      async function loadGroups() {
+        try {
+          const res = await fetch(api("/api/groups"));
+          if (!res.ok) {
+            console.warn("分组接口响应非200", res.status);
+            return;
+          }
+          const groups = await res.json();
+          const sel = document.getElementById("groupSelect");
+          sel.innerHTML =
+            '<option value="">选择分组...</option>' +
+            groups
+              .map((g) => `<option value="${g.id}">${g.name}</option>`)
+              .join("");
+
+          // 恢复localStorage中保存的分组选择
+          const savedGroupId = localStorage.getItem("selectedGroupId");
+          const savedGroupName = localStorage.getItem("selectedGroupName");
+          if (savedGroupId && groups.find((g) => g.id == savedGroupId)) {
+            sel.value = savedGroupId;
+            CURRENT_GROUP_ID = savedGroupId;
+            CURRENT_GROUP_NAME = savedGroupName;
+            document.getElementById("currentGroupName").textContent =
+              savedGroupName || "(未选择)";
+            console.log(
+              "从localStorage恢复分组:",
+              savedGroupId,
+              savedGroupName
+            );
+          }
+        } catch (e) {
+          console.warn("获取分组失败", e);
+        }
+      }
+      document
+        .getElementById("groupSelect")
+        .addEventListener("change", async (e) => {
+          e.preventDefault(); // 阻止默认行为
+          CURRENT_GROUP_ID = e.target.value || null;
+          CURRENT_GROUP_NAME =
+            e.target.options[e.target.selectedIndex]?.text || null;
+          document.getElementById("currentGroupName").textContent =
+            CURRENT_GROUP_NAME || "(未选择)";
+
+          // 保存到localStorage
+          if (CURRENT_GROUP_ID) {
+            localStorage.setItem("selectedGroupId", CURRENT_GROUP_ID);
+            localStorage.setItem("selectedGroupName", CURRENT_GROUP_NAME);
+            console.log(
+              "分组已保存到localStorage:",
+              CURRENT_GROUP_ID,
+              CURRENT_GROUP_NAME
+            );
+          } else {
+            localStorage.removeItem("selectedGroupId");
+            localStorage.removeItem("selectedGroupName");
+          }
+        });
+      loadGroups();
+      // Hook: 替换 handleLevelCompletion / 结束逻辑时上报 (在 main.js 中会调用 window.__reportSubmission)
+      window.__reportSubmission = async function (payload) {
+        if (!CURRENT_GROUP_ID) return; // 未选择分组不记录
+        console.log("提交记录开始...", payload);
+        try {
+          const res = await fetch(api("/api/submissions"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              group_id: Number(CURRENT_GROUP_ID),
+              code:
+                window.game && window.game.ui ? window.game.ui.getCode() : "",
+              success: payload.success ? 1 : 0,
+              steps: payload.steps || 0,
+              level: payload.level || 0,
+              instruction_count: payload.instruction_count || 0,
+            }),
+          });
+          if (!res.ok) {
+            console.warn("提交记录失败", res.status);
+          } else {
+            console.log("提交记录成功");
+          }
+        } catch (err) {
+          console.error("提交记录异常", err);
+        }
+        console.log("提交记录结束");
+      };
+    </script>
+  </body>
+</html>

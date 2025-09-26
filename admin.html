@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>管理后台 - Brainfuck Robot</title>
+    <style>
+      body {
+        font-family: Arial, Helvetica, sans-serif;
+        margin: 16px;
+        background: #f5f7fa;
+      }
+      h1 {
+        margin-top: 0;
+      }
+      section {
+        background: #fff;
+        padding: 16px;
+        margin-bottom: 18px;
+        border-radius: 8px;
+        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
+      }
+      input,
+      button,
+      select {
+        margin: 4px 0;
+        padding: 6px 10px;
+        font-size: 14px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 8px;
+      }
+      th,
+      td {
+        border: 1px solid #ddd;
+        padding: 6px;
+        text-align: left;
+        font-size: 13px;
+      }
+      th {
+        background: #f0f3f6;
+      }
+      code {
+        background: #eee;
+        padding: 2px 4px;
+        border-radius: 4px;
+      }
+      .tag {
+        display: inline-block;
+        padding: 2px 6px;
+        border-radius: 4px;
+        font-size: 12px;
+        color: #fff;
+      }
+      .tag.success {
+        background: #38a169;
+      }
+      .tag.fail {
+        background: #e53e3e;
+      }
+      .flex {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .danger {
+        background: #e53e3e;
+        color: #fff;
+      }
+      .small {
+        font-size: 12px;
+        color: #666;
+      }
+      .inline {
+        display: inline-block;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>管理后台</h1>
+    <div class="flex">
+      <button id="refreshAllBtn">刷新全部</button>
+    </div>
+    <section>
+      <h2>分组管理</h2>
+      <div class="flex">
+        <input id="newGroupName" placeholder="新分组名称" /><button
+          id="createGroupBtn"
+        >
+          创建分组
+        </button>
+      </div>
+      <table id="groupsTable">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>名称</th>
+            <th>创建时间</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </section>
+    <section>
+      <h2>全局控制</h2>
+      <div class="flex">
+        <label
+          >全局执行速度:
+          <select id="globalSpeedSelect">
+            <option value="1000">慢速</option>
+            <option value="500" selected>中速</option>
+            <option value="100">快速</option>
+            <option value="50">极速</option>
+          </select>
+        </label>
+        <button id="setGlobalSpeedBtn">设置全局速度</button>
+        <button id="enableFastForwardBtn">启用快进</button>
+        <button id="disableFastForwardBtn">禁用快进</button>
+      </div>
+      <div class="flex">
+        <label
+          >当前全局设置:
+          <span id="currentSettings">速度: 中速, 快进: 禁用</span></label
+        >
+      </div>
+    </section>
+    <section>
+      <h2>提交记录 (按分组筛选)</h2>
+      <div class="flex">
+        <select id="filterGroup">
+          <option value="">全部分组</option></select
+        ><select id="filterSuccess">
+          <option value="">全部</option>
+          <option value="1">成功</option>
+          <option value="0">失败</option></select
+        ><select id="orderSelect">
+          <option value="newest">最新</option>
+          <option value="oldest">最旧</option>
+          <option value="shortest">最短代码</option>
+          <option value="longest">最长代码</option></select
+        ><button id="loadSubmissionsBtn">加载提交</button>
+      </div>
+      <table id="subsTable">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>分组</th>
+            <th>成功</th>
+            <th>关卡</th>
+            <th>指令数</th>
+            <th>代码长度</th>
+            <th>时间</th>
+            <th>代码</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </section>
+    <section>
+      <h2>危险操作</h2>
+      <button class="danger" id="resetAllBtn">重置所有(分组+提交)</button>
+    </section>
+    <section>
+      <h2>统计概览</h2>
+      <pre id="statsBox">(加载中)</pre>
+    </section>
+    <script>
+      const DEFAULT_API_PORT = 3001;
+      function detectApiBase() {
+        return `http://localhost:${DEFAULT_API_PORT}`;
+      }
+      const API_BASE = detectApiBase();
+      function api(url) {
+        return API_BASE + url; // 如果 API_BASE 为 '' 则保持相对，同源生效
+      }
+      async function loadGroups() {
+        try {
+          const res = await fetch(api("/api/groups"));
+          const groups = await res.json();
+          const tbody = document.querySelector("#groupsTable tbody");
+          const filter = document.getElementById("filterGroup");
+          filter.innerHTML = '<option value="">全部分组</option>';
+          tbody.innerHTML = "";
+          groups.forEach((g) => {
+            filter.innerHTML += `<option value="${g.id}">${g.name}</option>`;
+            const tr = document.createElement("tr");
+            tr.innerHTML = `<td>${g.id}</td><td>${g.name}</td><td>${g.created_at}</td><td><button data-del='${g.id}'>删除</button> <button data-reset='${g.id}'>重置提交</button></td>`;
+            tbody.appendChild(tr);
+          });
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      async function createGroup() {
+        const name = document.getElementById("newGroupName").value.trim();
+        if (!name) return;
+        const res = await fetch(api("/api/groups"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name }),
+        });
+        if (res.ok) {
+          document.getElementById("newGroupName").value = "";
+          loadGroups();
+        } else alert("创建失败");
+      }
+      async function groupAction(e) {
+        const del = e.target.getAttribute("data-del");
+        const reset = e.target.getAttribute("data-reset");
+        if (del) {
+          if (!confirm("确认删除该分组?")) return;
+          await fetch(api(`/api/groups/${del}`), {
+            method: "DELETE",
+          });
+          loadGroups();
+        }
+        if (reset) {
+          if (!confirm("确认清空该分组提交?")) return;
+          await fetch(api(`/api/groups/${reset}/reset`), {
+            method: "POST",
+          });
+          alert("已重置");
+        }
+      }
+      async function loadSubmissions() {
+        const g = document.getElementById("filterGroup").value;
+        const s = document.getElementById("filterSuccess").value;
+        const order = document.getElementById("orderSelect").value;
+        const qs = new URLSearchParams({ limit: 200, order });
+        if (g) qs.append("group_id", g);
+        if (s !== "") qs.append("success", s);
+        const res = await fetch(api("/api/submissions?") + qs.toString());
+        const data = await res.json();
+        const tbody = document.querySelector("#subsTable tbody");
+        tbody.innerHTML = "";
+        data.forEach((r) => {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `<td>${r.id}</td><td>${
+            r.group_name || r.group_id
+          }</td><td>${
+            r.success
+              ? '<span class="tag success">✓</span>'
+              : '<span class="tag fail">✕</span>'
+          }</td><td>${r.level}</td><td>${r.instruction_count}</td><td>${
+            r.code_length
+          }</td><td>${
+            r.created_at
+          }</td><td><details><summary>查看</summary><pre style="white-space:pre-wrap;max-width:320px;">${r.code.replace(
+            /[<>+\-.,\[\]]/g,
+            (m) => m
+          )}</pre></details></td>`;
+          tbody.appendChild(tr);
+        });
+      }
+      async function resetAll() {
+        if (!confirm("确认删除 所有 分组和提交?")) return;
+        await fetch(api("/api/reset-all"), {
+          method: "POST",
+        });
+        loadGroups();
+        loadSubmissions();
+      }
+      async function loadStats() {
+        try {
+          const r = await fetch(api("/api/submissions/stats/summary"));
+          const d = await r.json();
+          document.getElementById("statsBox").textContent = JSON.stringify(
+            d,
+            null,
+            2
+          );
+        } catch (e) {
+          document.getElementById("statsBox").textContent = "加载失败";
+        }
+      }
+      document.getElementById("createGroupBtn").onclick = createGroup;
+      document.getElementById("groupsTable").onclick = groupAction;
+      document.getElementById("loadSubmissionsBtn").onclick = loadSubmissions;
+      document.getElementById("resetAllBtn").onclick = resetAll;
+      document.getElementById("refreshAllBtn").onclick = () => {
+        loadGroups();
+        loadSubmissions();
+        loadStats();
+        loadGlobalSettings();
+      };
+
+      // 全局设置相关函数
+      async function loadGlobalSettings() {
+        try {
+          const res = await fetch(api("/api/global-settings"));
+          const settings = await res.json();
+          document.getElementById("globalSpeedSelect").value = settings.speed;
+          updateCurrentSettingsDisplay(settings);
+        } catch (e) {
+          console.error("加载全局设置失败", e);
+        }
+      }
+
+      async function setGlobalSpeed() {
+        const speed = document.getElementById("globalSpeedSelect").value;
+        try {
+          const res = await fetch(api("/api/global-settings"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ speed: Number(speed) }),
+          });
+          const settings = await res.json();
+          updateCurrentSettingsDisplay(settings);
+          alert("全局速度设置成功！");
+        } catch (e) {
+          console.error("设置全局速度失败", e);
+          alert("设置失败");
+        }
+      }
+
+      async function setFastForward(enabled) {
+        try {
+          const res = await fetch(api("/api/global-settings"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ fastForwardEnabled: enabled }),
+          });
+          const settings = await res.json();
+          updateCurrentSettingsDisplay(settings);
+          alert(`快进${enabled ? "启用" : "禁用"}成功！`);
+        } catch (e) {
+          console.error("设置快进状态失败", e);
+          alert("设置失败");
+        }
+      }
+
+      function updateCurrentSettingsDisplay(settings) {
+        const speedNames = {
+          1000: "慢速",
+          500: "中速",
+          100: "快速",
+          50: "极速",
+        };
+        const speedName = speedNames[settings.speed] || "未知";
+        const fastForwardStatus = settings.fastForwardEnabled ? "启用" : "禁用";
+        document.getElementById(
+          "currentSettings"
+        ).textContent = `速度: ${speedName}, 快进: ${fastForwardStatus}`;
+      }
+
+      // 绑定全局设置事件
+      document.getElementById("setGlobalSpeedBtn").onclick = setGlobalSpeed;
+      document.getElementById("enableFastForwardBtn").onclick = () =>
+        setFastForward(true);
+      document.getElementById("disableFastForwardBtn").onclick = () =>
+        setFastForward(false);
+
+      loadGroups();
+      loadStats();
+      loadGlobalSettings();
+    </script>
+  </body>
+</html>

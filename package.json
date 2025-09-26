@@ -1,0 +1,24 @@
+{
+  "name": "brainfuck-robot-game",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "NODE_ENV=development node server.js",
+    "prod": "NODE_ENV=production node server.js",
+    "reset-db": "node server.js --reset",
+    "pm2:start": "pm2 start ecosystem.config.js --env production",
+    "pm2:stop": "pm2 stop brainfuck-robot-game",
+    "pm2:restart": "pm2 restart brainfuck-robot-game",
+    "pm2:logs": "pm2 logs brainfuck-robot-game",
+    "docker:build": "docker build -t brainfuck-robot-game .",
+    "docker:run": "docker run -p 3001:3001 brainfuck-robot-game"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "morgan": "^1.10.0"
+  }
+}

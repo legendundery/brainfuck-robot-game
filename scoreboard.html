@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>提交记录榜单</title>
+    <style>
+      body {
+        font-family: Arial, Helvetica, sans-serif;
+        margin: 16px;
+        background: #f5f7fa;
+      }
+      h1 {
+        margin-top: 0;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 12px;
+      }
+      th,
+      td {
+        border: 1px solid #ddd;
+        padding: 6px;
+        font-size: 13px;
+        text-align: left;
+      }
+      th {
+        background: #eef2f7;
+      }
+      .success {
+        color: #2f855a;
+        font-weight: bold;
+      }
+      .fail {
+        color: #c53030;
+      }
+      .filters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      input,
+      select,
+      button {
+        padding: 6px 10px;
+      }
+      .tag {
+        padding: 2px 6px;
+        border-radius: 4px;
+        font-size: 12px;
+        color: #fff;
+      }
+      .tag.success {
+        background: #38a169;
+      }
+      .tag.fail {
+        background: #e53e3e;
+      }
+      .mono {
+        font-family: monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>提交记录榜单</h1>
+    <div class="filters">
+      <select id="groupFilter">
+        <option value="">全部分组</option></select
+      ><select id="successFilter">
+        <option value="">全部结果</option>
+        <option value="1">成功</option>
+        <option value="0">失败</option></select
+      ><select id="orderFilter">
+        <option value="newest">最新</option>
+        <option value="oldest">最旧</option>
+        <option value="shortest">最短代码</option>
+        <option value="longest">最长代码</option></select
+      ><button id="refreshBtn">刷新</button>
+    </div>
+    <table id="recordsTable">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>分组</th>
+          <th>成功</th>
+          <th>关卡</th>
+          <th>代码长度</th>
+          <th>指令数</th>
+          <th>时间</th>
+          <th>代码预览</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <script>
+      const DEFAULT_API_PORT = 3001;
+      function detectApiBase() {
+        return `http://localhost:${DEFAULT_API_PORT}`;
+      }
+      const API_BASE = detectApiBase();
+      const api = (u) => API_BASE + u;
+      async function loadGroups() {
+        try {
+          const r = await fetch(api("/api/groups"));
+          const g = await r.json();
+          const sel = document.getElementById("groupFilter");
+          sel.innerHTML =
+            '<option value="">全部分组</option>' +
+            g.map((x) => `<option value="${x.id}">${x.name}</option>`).join("");
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      async function loadRecords() {
+        const group = document.getElementById("groupFilter").value;
+        const success = document.getElementById("successFilter").value;
+        const order = document.getElementById("orderFilter").value;
+        const qs = new URLSearchParams({ limit: 300, order });
+        if (group) qs.append("group_id", group);
+        if (success !== "") qs.append("success", success);
+        const r = await fetch(api("/api/submissions?") + qs.toString());
+        const data = await r.json();
+        const tb = document.querySelector("#recordsTable tbody");
+        tb.innerHTML = "";
+        data.forEach((row) => {
+          const tr = document.createElement("tr");
+          const preview =
+            row.code.length > 60 ? row.code.slice(0, 60) + "..." : row.code;
+          tr.innerHTML = `<td>${row.id}</td><td>${
+            row.group_name || row.group_id
+          }</td><td>${
+            row.success
+              ? '<span class="tag success">✓</span>'
+              : '<span class="tag fail">✕</span>'
+          }</td><td>${row.level}</td><td>${row.code_length}</td><td>${
+            row.instruction_count
+          }</td><td>${row.created_at}</td><td class='mono'>${preview.replace(
+            /[<>+\-.,\[\]]/g,
+            (m) => m
+          )}</td>`;
+          tb.appendChild(tr);
+        });
+      }
+      document.getElementById("refreshBtn").onclick = loadRecords;
+      loadGroups().then(loadRecords);
+    </script>
+  </body>
+</html>
