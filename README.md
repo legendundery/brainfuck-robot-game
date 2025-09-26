@@ -1,3 +1,5 @@
+**此项目只是为了临时使用而创建，[原项目](https://git.bitnp.net/perilousutopia/brainfuck-robot-game)**
+
 # Brainfuck 机器人迷宫游戏
 
 一个基于 Brainfuck 编程语言的网页游戏，玩家通过编写 Brainfuck 代码来控制机器人在 32x32 的迷宫中移动。
