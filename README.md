@@ -520,3 +520,41 @@ MIT License
 ---
 
 享受编程的乐趣！ 🚀
+
+## 打包与上传到服务器
+
+### 一键打包（npm script）
+
+在项目根目录下运行：
+
+```bash
+npm run pack      # 打包全部源码（不含 node_modules、data、logs 等）
+npm run pack:core # 只打包核心文件（最小体积）
+```
+
+打包后会生成 `brainfuck-robot-game.tar.gz` 文件。
+
+### 使用 scp 上传到云服务器
+
+```bash
+# 上传整个打包包到服务器
+scp brainfuck-robot-game.tar.gz username@your_server_ip:/home/username/
+
+# 登录服务器后解压
+ssh username@your_server_ip
+cd /home/username
+mkdir brainfuck-robot-game && tar xzvf brainfuck-robot-game.tar.gz -C brainfuck-robot-game
+cd brainfuck-robot-game
+
+# 然后按上文部署流程继续
+```
+
+- `username` 替换为你的服务器用户名
+- `your_server_ip` 替换为你的服务器公网 IP
+- 也可以用 `-P 端口号` 指定端口，如 `-P 2222`
+
+如需只同步部分文件，也可用：
+
+```bash
+scp path/to/file username@your_server_ip:/home/username/brainfuck-robot-game/
+```

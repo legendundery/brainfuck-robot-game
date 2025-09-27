@@ -13,7 +13,9 @@
     "pm2:restart": "pm2 restart brainfuck-robot-game",
     "pm2:logs": "pm2 logs brainfuck-robot-game",
     "docker:build": "docker build -t brainfuck-robot-game .",
-    "docker:run": "docker run -p 3001:3001 brainfuck-robot-game"
+    "docker:run": "docker run -p 3001:3001 brainfuck-robot-game",
+    "pack": "tar --exclude='node_modules' --exclude='logs' --exclude='data' --exclude='.git' --exclude='.vscode' -czvf brainfuck-robot-game.tar.gz .",
+    "pack:core": "tar -czvf brainfuck-robot-game.tar.gz index.html admin.html scoreboard.html README.md package.json server.js Dockerfile docker-compose.yml ecosystem.config.js deploy.sh .env.production nginx.conf css/ js/"
   },
   "dependencies": {
     "cors": "^2.8.5",

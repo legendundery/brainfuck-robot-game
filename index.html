@@ -119,13 +119,14 @@
 
       const DEFAULT_API_PORT = 3001;
       function detectApiBase() {
-        // 如果当前页面端口是5500（Live Server），API在3001端口
-        // 如果当前页面端口是3001（Node服务器），API在同一端口
-        const currentPort = window.location.port;
-        if (currentPort === "5500") {
+        // 本地开发用 localhost:3001，线上同源
+        if (
+          location.hostname === "localhost" ||
+          location.hostname === "127.0.0.1"
+        ) {
           return `http://localhost:${DEFAULT_API_PORT}`;
         }
-        return `http://localhost:${DEFAULT_API_PORT}`;
+        return ""; // 线上同源
       }
       const API_BASE = detectApiBase();
       const api = (u) => API_BASE + u;
