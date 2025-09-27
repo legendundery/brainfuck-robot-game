@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>优秀代码榜</title>
+    <style>
+      body {
+        font-family: Arial, Helvetica, sans-serif;
+        margin: 16px;
+        background: #f5f7fa;
+      }
+      h1 {
+        margin-top: 0;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 12px;
+        background: #fff;
+      }
+      th,
+      td {
+        border: 1px solid #ddd;
+        padding: 6px;
+        font-size: 13px;
+        text-align: left;
+      }
+      th {
+        background: #eef2f7;
+        cursor: pointer;
+      }
+      .code-box {
+        font-family: monospace;
+        white-space: pre-wrap;
+        background: #272822;
+        color: #f8f8f2;
+        padding: 8px;
+        border-radius: 4px;
+        max-height: 240px;
+        overflow: auto;
+      }
+      .tag {
+        display: inline-block;
+        padding: 2px 6px;
+        border-radius: 4px;
+        font-size: 12px;
+        background: #3182ce;
+        color: #fff;
+        margin: 0 2px 2px 0;
+        position: relative;
+      }
+      .tag[title] {
+        cursor: help;
+      }
+      .hidden-note {
+        color: #666;
+        font-size: 12px;
+      }
+      .flex {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      select,
+      button {
+        padding: 6px 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>优秀代码榜</h1>
+    <div class="flex">
+      <label
+        >排序:
+        <select id="sortSelect">
+          <option value="levels">通过关卡数</option>
+          <option value="length">代码长度</option>
+          <option value="instr">总指令数</option>
+        </select>
+      </label>
+      <label
+        >顺序:
+        <select id="orderSelect">
+          <option value="desc">降序</option>
+          <option value="asc">升序</option>
+        </select>
+      </label>
+      <button id="refreshBtn">刷新</button>
+    </div>
+    <table id="featuredTable">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>提交人</th>
+          <th>通过关卡</th>
+          <th>通过数</th>
+          <th>代码长度</th>
+          <th>总指令数</th>
+          <th>代码</th>
+          <th>创建时间</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <script>
+      const DEFAULT_API_PORT = 3001;
+      function detectApiBase() {
+        if (
+          location.hostname === "localhost" ||
+          location.hostname === "127.0.0.1"
+        )
+          return `http://localhost:${DEFAULT_API_PORT}`;
+        return "";
+      }
+      const API_BASE = detectApiBase();
+      const api = (u) => API_BASE + u;
+
+      function sumInstr(item) {
+        if (!item.instruction_counts) return 0;
+        return Object.values(item.instruction_counts).reduce(
+          (a, b) => a + Number(b || 0),
+          0
+        );
+      }
+
+      async function loadList() {
+        const sort = document.getElementById("sortSelect").value;
+        const order = document.getElementById("orderSelect").value;
+        const r = await fetch(
+          api(`/api/featured-codes?sort=${sort}&order=${order}`)
+        );
+        const list = await r.json();
+        const tb = document.querySelector("#featuredTable tbody");
+        tb.innerHTML = "";
+        list.forEach((item) => {
+          const tr = document.createElement("tr");
+          // 关卡标签，hover 显示该关卡指令数
+          const tags = item.levels_passed
+            .map((l) => {
+              const instr =
+                item.instruction_counts &&
+                item.instruction_counts[l] !== undefined
+                  ? item.instruction_counts[l]
+                  : "?";
+              return `<span class="tag" title="关卡${l} 指令数: ${instr}">✓${l}</span>`;
+            })
+            .join("");
+          const codeHtml = item.show_code
+            ? `<div class='code-box'>${escapeHtml(item.code)}</div>`
+            : `<div class='hidden-note'>代码已隐藏</div>`;
+          tr.innerHTML = `<td>${item.id}</td><td>${
+            item.author
+          }</td><td>${tags}</td><td>${item.levels_passed.length}</td><td>${
+            item.code_length
+          }</td><td>${sumInstr(item)}</td><td>${codeHtml}</td><td>${
+            item.created_at
+          }</td>`;
+          tb.appendChild(tr);
+        });
+      }
+
+      function escapeHtml(s) {
+        return s.replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            }[c])
+        );
+      }
+
+      document.getElementById("refreshBtn").onclick = loadList;
+      document.getElementById("sortSelect").onchange = loadList;
+      document.getElementById("orderSelect").onchange = loadList;
+
+      loadList();
+    </script>
+  </body>
+</html>

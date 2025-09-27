@@ -136,6 +136,8 @@
           <option value="">全部</option>
           <option value="1">成功</option>
           <option value="0">失败</option></select
+        ><select id="filterLevel" title="按关卡">
+          <option value="">全部关卡</option></select
         ><select id="orderSelect">
           <option value="newest">最新</option>
           <option value="oldest">最旧</option>
@@ -166,6 +168,70 @@
     <section>
       <h2>统计概览</h2>
       <pre id="statsBox">(加载中)</pre>
+    </section>
+    <section>
+      <h2>优秀代码管理</h2>
+      <div class="flex" style="align-items: flex-start">
+        <div style="flex: 1; min-width: 260px">
+          <h3 style="margin: 4px 0">新增 / 编辑</h3>
+          <input id="fcId" placeholder="(编辑时填ID)" style="width: 120px" />
+          <input id="fcAuthor" placeholder="提交人" style="width: 140px" />
+          <label style="display: block; margin-top: 4px"
+            >通过关卡(逗号分隔)
+            <input id="fcLevels" placeholder="如: 0,1,2" />
+          </label>
+          <label style="display: block; margin-top: 4px"
+            >指令数JSON(可选)
+            <textarea
+              id="fcInstr"
+              placeholder='{"0":123,"1":456}'
+              style="width: 100%; height: 60px"
+            ></textarea>
+          </label>
+          <label style="display: block; margin-top: 4px"
+            >代码
+            <textarea id="fcCode" style="width: 100%; height: 120px"></textarea>
+          </label>
+          <label
+            ><input type="checkbox" id="fcShowCode" checked /> 显示代码</label
+          >
+          <div style="margin-top: 6px">
+            <button id="fcCreateBtn">新增</button>
+            <button id="fcUpdateBtn">保存修改</button>
+            <button id="fcResetFormBtn">清空表单</button>
+          </div>
+        </div>
+        <div style="flex: 2; min-width: 400px">
+          <h3 style="margin: 4px 0">列表</h3>
+          <div class="flex">
+            <select id="fcSort">
+              <option value="levels">按关卡数</option>
+              <option value="length">按代码长度</option>
+              <option value="instr">按总指令数</option>
+            </select>
+            <select id="fcOrder">
+              <option value="desc">降序</option>
+              <option value="asc">升序</option>
+            </select>
+            <button id="fcRefreshBtn">刷新</button>
+          </div>
+          <table id="fcTable" style="margin-top: 8px">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>提交人</th>
+                <th>关卡</th>
+                <th>关卡数</th>
+                <th>长度</th>
+                <th>总指令</th>
+                <th>显示</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
     </section>
     <script>
       const DEFAULT_API_PORT = 3001;
@@ -235,10 +301,12 @@
       async function loadSubmissions() {
         const g = document.getElementById("filterGroup").value;
         const s = document.getElementById("filterSuccess").value;
+        const lv = document.getElementById("filterLevel").value;
         const order = document.getElementById("orderSelect").value;
         const qs = new URLSearchParams({ limit: 200, order });
         if (g) qs.append("group_id", g);
         if (s !== "") qs.append("success", s);
+        if (lv !== "") qs.append("level", lv);
         const res = await fetch(api("/api/submissions?") + qs.toString());
         const data = await res.json();
         const tbody = document.querySelector("#subsTable tbody");
@@ -258,9 +326,26 @@
           }</td><td><details><summary>查看</summary><pre style="white-space:pre-wrap;max-width:320px;">${r.code.replace(
             /[<>+\-.,\[\]]/g,
             (m) => m
-          )}</pre></details></td>`;
+          )}</pre></details><button data-del-sub='${r.id}'>删除</button></td>`;
           tbody.appendChild(tr);
         });
+      }
+      // 加载关卡列表
+      async function loadLevels() {
+        try {
+          const r = await fetch(api("/api/submissions/levels"));
+          if (!r.ok) return;
+          const levels = await r.json();
+          if (!Array.isArray(levels)) return;
+          const sel = document.getElementById("filterLevel");
+          sel.innerHTML =
+            '<option value="">全部关卡</option>' +
+            levels
+              .map((l) => `<option value="${l}">关卡${l}</option>`)
+              .join("");
+        } catch (e) {
+          console.error(e);
+        }
       }
       async function resetAll() {
         if (!confirm("确认删除 所有 分组和提交?")) return;
@@ -286,6 +371,38 @@
       document.getElementById("createGroupBtn").onclick = createGroup;
       document.getElementById("groupsTable").onclick = groupAction;
       document.getElementById("loadSubmissionsBtn").onclick = loadSubmissions;
+      // 行内删除提交
+      document.getElementById("subsTable").onclick = async (e) => {
+        const id = e.target.getAttribute("data-del-sub");
+        if (id) {
+          if (!confirm(`确认删除提交 #${id} ?`)) return;
+          let res;
+          try {
+            res = await fetch(api(`/api/submissions/${id}`), {
+              method: "DELETE",
+            });
+          } catch (err) {
+            console.warn("DELETE 请求异常，尝试回退 POST", err);
+          }
+          if (!res || !res.ok) {
+            // 尝试 fallback POST
+            try {
+              const r2 = await fetch(api(`/api/submissions/${id}/delete`), {
+                method: "POST",
+              });
+              if (r2.ok) {
+                loadSubmissions();
+                return;
+              }
+            } catch (e2) {
+              console.error("POST 回退失败", e2);
+            }
+            alert("删除失败");
+          } else {
+            loadSubmissions();
+          }
+        }
+      };
       document.getElementById("resetAllBtn").onclick = resetAll;
       document.getElementById("refreshAllBtn").onclick = () => {
         loadGroups();
@@ -360,9 +477,206 @@
       document.getElementById("disableFastForwardBtn").onclick = () =>
         setFastForward(false);
 
-      loadGroups();
+      // 初始化
+      Promise.all([loadGroups(), loadLevels()]).then(() => {
+        loadSubmissions();
+      });
       loadStats();
       loadGlobalSettings();
+
+      // ------- 优秀代码管理逻辑 -------
+      const fcApi = (q = {}) => {
+        const sort = document.getElementById("fcSort").value;
+        const order = document.getElementById("fcOrder").value;
+        return api(`/api/featured-codes?sort=${sort}&order=${order}`);
+      };
+      function sumInstr(item) {
+        if (!item.instruction_counts) return 0;
+        return Object.values(item.instruction_counts).reduce(
+          (s, v) => s + Number(v || 0),
+          0
+        );
+      }
+      async function loadFeatured() {
+        try {
+          const r = await fetch(fcApi());
+          const list = await r.json();
+          const tb = document.querySelector("#fcTable tbody");
+          tb.innerHTML = "";
+          list.forEach((it) => {
+            const tr = document.createElement("tr");
+            const levels = it.levels_passed
+              .map(
+                (l) =>
+                  `<span title="关卡${l} 指令数:${
+                    it.instruction_counts &&
+                    it.instruction_counts[l] !== undefined
+                      ? it.instruction_counts[l]
+                      : "?"
+                  }">✓${l}</span>`
+              )
+              .join("");
+            tr.innerHTML = `<td>${it.id}</td><td>${
+              it.author
+            }</td><td>${levels}</td><td>${it.levels_passed.length}</td><td>${
+              it.code_length
+            }</td><td>${sumInstr(it)}</td><td>${
+              it.show_code ? "是" : "否"
+            }</td><td><button data-fcedit='${
+              it.id
+            }'>编辑</button> <button data-fcdel='${it.id}'>删</button></td>`;
+            tb.appendChild(tr);
+          });
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      function resetFcForm() {
+        document.getElementById("fcId").value = "";
+        document.getElementById("fcAuthor").value = "";
+        document.getElementById("fcLevels").value = "";
+        document.getElementById("fcInstr").value = "";
+        document.getElementById("fcCode").value = "";
+        document.getElementById("fcShowCode").checked = true;
+      }
+      async function createFeatured() {
+        const author = document.getElementById("fcAuthor").value.trim();
+        const code = document.getElementById("fcCode").value;
+        const levels = document
+          .getElementById("fcLevels")
+          .value.split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map(Number);
+        const show_code = document.getElementById("fcShowCode").checked;
+        let instruction_counts = {};
+        const instrRaw = document.getElementById("fcInstr").value.trim();
+        if (instrRaw) {
+          try {
+            instruction_counts = JSON.parse(instrRaw);
+          } catch {
+            alert("指令数JSON解析失败");
+            return;
+          }
+        }
+        const res = await fetch(api("/api/featured-codes"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            author,
+            code,
+            levels_passed: levels,
+            show_code,
+            instruction_counts,
+          }),
+        });
+        if (res.ok) {
+          resetFcForm();
+          loadFeatured();
+        } else {
+          alert("新增失败");
+        }
+      }
+      async function updateFeatured() {
+        const id = document.getElementById("fcId").value.trim();
+        if (!id) return alert("请填写要修改的ID");
+        // 先校验该 ID 是否存在，避免盲目 PUT 造成 404 迷惑
+        let existCheck;
+        try {
+          existCheck = await fetch(api(`/api/featured-codes/${id}`));
+        } catch (e) {
+          return alert("网络异常，无法校验该ID是否存在");
+        }
+        if (existCheck.status === 404) {
+          return alert(`记录 #${id} 不存在，请先使用“新增”按钮创建再编辑。`);
+        }
+        if (!existCheck.ok) {
+          return alert(`校验失败，状态码 ${existCheck.status}`);
+        }
+        const payload = {};
+        const author = document.getElementById("fcAuthor").value.trim();
+        if (author) payload.author = author;
+        const code = document.getElementById("fcCode").value;
+        if (code) payload.code = code;
+        const lvStr = document.getElementById("fcLevels").value.trim();
+        if (lvStr)
+          payload.levels_passed = lvStr
+            .split(",")
+            .map((s) => Number(s.trim()))
+            .filter((n) => !isNaN(n));
+        const instrRaw = document.getElementById("fcInstr").value.trim();
+        if (instrRaw) {
+          try {
+            payload.instruction_counts = JSON.parse(instrRaw);
+          } catch {
+            return alert("指令数JSON解析失败");
+          }
+        }
+        payload.show_code = document.getElementById("fcShowCode").checked;
+        let res;
+        try {
+          res = await fetch(api(`/api/featured-codes/${id}`), {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+        } catch (e) {
+          return alert("网络异常，修改请求未发送成功");
+        }
+        if (res.ok) {
+          loadFeatured();
+          alert(`记录 #${id} 修改成功`);
+        } else if (res.status === 404) {
+          alert(`修改失败：记录 #${id} 不存在（可能已被删除），请刷新列表。`);
+        } else {
+          let msg = "修改失败";
+          try {
+            const jr = await res.json();
+            if (jr && jr.error) msg += `: ${jr.error}`;
+          } catch {}
+          alert(msg + ` (状态码 ${res.status})`);
+        }
+      }
+      document.getElementById("fcCreateBtn").onclick = createFeatured;
+      document.getElementById("fcUpdateBtn").onclick = updateFeatured;
+      document.getElementById("fcResetFormBtn").onclick = resetFcForm;
+      document.getElementById("fcRefreshBtn").onclick = loadFeatured;
+      document.getElementById("fcSort").onchange = loadFeatured;
+      document.getElementById("fcOrder").onchange = loadFeatured;
+      document.getElementById("fcTable").onclick = async (e) => {
+        const eid = e.target.getAttribute("data-fcedit");
+        const did = e.target.getAttribute("data-fcdel");
+        if (eid) {
+          // 填充表单
+          const listRes = await fetch(fcApi());
+          const list = await listRes.json();
+          const item = list.find((i) => String(i.id) === String(eid));
+          if (item) {
+            document.getElementById("fcId").value = item.id;
+            document.getElementById("fcAuthor").value = item.author;
+            document.getElementById("fcLevels").value =
+              item.levels_passed.join(",");
+            document.getElementById("fcInstr").value = JSON.stringify(
+              item.instruction_counts || {},
+              null,
+              2
+            );
+            document.getElementById("fcCode").value = item.code;
+            document.getElementById("fcShowCode").checked = !!item.show_code;
+          }
+        }
+        if (did) {
+          if (!confirm(`确认删除优秀代码 #${did}?`)) return;
+          const r = await fetch(api(`/api/featured-codes/${did}`), {
+            method: "DELETE",
+          });
+          if (r.ok) {
+            loadFeatured();
+            if (document.getElementById("fcId").value == did) resetFcForm();
+          } else alert("删除失败");
+        }
+      };
+      loadFeatured();
     </script>
   </body>
 </html>

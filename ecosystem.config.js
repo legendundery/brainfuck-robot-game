@@ -13,7 +13,8 @@ module.exports = {
       },
       env_production: {
         NODE_ENV: "production",
-        PORT: 3001,
+        // 服务器端口改为 8848，与本地开发 3001 区分
+        PORT: 8848,
       },
       error_file: "./logs/err.log",
       out_file: "./logs/out.log",

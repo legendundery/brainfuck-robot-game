@@ -472,7 +472,7 @@ class BrainfuckRobotGame {
     this.ui.setStoppedState();
 
     // 如果完成了所有关卡，显示胜利页面
-    if (this.currentLevel >= 3) {
+    if (this.currentLevel >= 7) {
       this.ui.showMessage(`恭喜！完成了所有关卡！`, "success", 5000);
       setTimeout(() => {
         this.showVictoryPage();
@@ -490,6 +490,12 @@ class BrainfuckRobotGame {
         console.log("准备加载下一关...", this.currentLevel + 1);
         this.loadNextLevel();
         console.log("下一关加载完成");
+        // 自动跳关后同步下拉选择
+        this.syncLevelSelect();
+        // 刷新解锁状态（成功提交已在后端写入 unlockedLevels，这里立即反映）
+        if (this.refreshUnlockedLevels) {
+          this.refreshUnlockedLevels();
+        }
       }, 3000);
     }
   }
@@ -544,6 +550,9 @@ class BrainfuckRobotGame {
     );
     this.ui.setStoppedState();
     this.isGameRunning = false;
+
+    // 同步关卡下拉框选中项
+    this.syncLevelSelect();
   }
 
   // 处理代码变化
@@ -632,12 +641,77 @@ class BrainfuckRobotGame {
     if (levelData) {
       this.maze.loadCustomMap(levelData);
       this.robot.reset();
-      this.currentLevel = levelData.level || 1;
+      this.currentLevel = levelData.level;
       this.ui.showMessage(
         `已加载关卡 ${this.currentLevel} (${levelData.grid[0].length}x${levelData.grid.length})`,
         "info"
       );
+      this.syncLevelSelect();
     }
+  }
+
+  // 同步下拉框选中当前关卡（若选项存在）
+  syncLevelSelect() {
+    const sel = document.getElementById("levelSelect");
+    if (!sel) return;
+    const key = "level" + this.currentLevel;
+    // 如果有 auto 选项且我们确实想展示具体当前关卡，可直接设 value=key
+    if ([...sel.options].some((o) => o.value === key)) {
+      sel.value = key;
+    }
+  }
+
+  // 根据当前组刷新解锁关卡（需要 index.html 中全局 CURRENT_GROUP_ID 与 api 函数）
+  async refreshUnlockedLevels() {
+    try {
+      if (!window.CURRENT_GROUP_ID) {
+        this.enableAllLevels();
+        return;
+      }
+      const API_BASE = window.detectApiBase ? window.detectApiBase() : "";
+      const r = await fetch(
+        `${API_BASE}/api/groups/${window.CURRENT_GROUP_ID}`
+      );
+      if (!r.ok) {
+        this.enableAllLevels();
+        return;
+      }
+      const g = await r.json();
+      const unlocked = g.unlockedLevels || [0];
+      this.applyLevelLock(unlocked);
+    } catch (e) {
+      console.warn("刷新解锁关卡失败", e);
+      this.enableAllLevels();
+    }
+  }
+
+  applyLevelLock(unlocked) {
+    const sel = document.getElementById("levelSelect");
+    if (!sel) return;
+    [...sel.options].forEach((opt) => {
+      if (opt.value === "auto") return;
+      const m = opt.value.match(/^level(\d+)$/);
+      if (!m) return;
+      const lv = Number(m[1]);
+      if (unlocked.includes(lv)) {
+        opt.disabled = false;
+        opt.textContent = `关卡${lv}`;
+      } else {
+        opt.disabled = true;
+        opt.textContent = `关卡${lv} (未解锁)`;
+      }
+    });
+    // 如果当前选择的是未解锁，则切回 auto
+    if (sel.value && sel.value.startsWith("level")) {
+      const curLv = Number(sel.value.replace("level", ""));
+      if (!unlocked.includes(curLv)) sel.value = "auto";
+    }
+  }
+
+  enableAllLevels() {
+    const sel = document.getElementById("levelSelect");
+    if (!sel) return;
+    [...sel.options].forEach((opt) => (opt.disabled = false));
   }
 
   // 获取游戏状态
@@ -905,10 +979,10 @@ class BrainfuckRobotGame {
             <div class="victory-overlay">
                 <div class="victory-modal">
                     <h2>🎉 恭喜通关！ 🎉</h2>
-                    <p>你成功完成了所有4个关卡！</p>
+                    <p>你成功完成了所有7个关卡！</p>
                     <div class="victory-stats">
-                        <p>关卡完成: 4/4</p>
-                        <p>最终代码长度: ${this.brainfuck.code.length} 个指令</p>
+                        <p>关卡完成: 7/7</p>
+                        <p>最终代码长度: ${this.brainfuck.code.length}</p>
                     </div>
                     <div class="victory-buttons">
                         <button type="button" id="restartGameBtn" class="victory-btn">重新开始游戏</button>
@@ -956,6 +1030,8 @@ let game;
 // 页面加载完成后初始化游戏
 document.addEventListener("DOMContentLoaded", function () {
   game = new BrainfuckRobotGame();
+  // 初始刷新一次关卡锁定状态
+  setTimeout(() => game.refreshUnlockedLevels(), 300);
 
   // 添加一些示例关卡数据（可以扩展为从文件加载）
   const exampleLevels = {
@@ -994,6 +1070,8 @@ document.addEventListener("DOMContentLoaded", function () {
   // 导出到全局作用域供调试使用
   window.game = game;
   window.BrainfuckRobotGame = BrainfuckRobotGame;
+  // 提供刷新解锁方法供外部调用（groupSelect change 时）
+  window.__refreshUnlockedLevels = () => game.refreshUnlockedLevels();
 
   console.log("Brainfuck机器人迷宫游戏已初始化！");
 });

@@ -64,6 +64,21 @@
   </head>
   <body>
     <h1>提交记录榜单</h1>
+    <section id="groupStatsSection" style="margin-top: 16px">
+      <h2 style="margin: 4px 0; font-size: 16px">分组统计</h2>
+      <table id="groupStatsTable" style="margin-top: 4px">
+        <thead>
+          <tr>
+            <th>分组</th>
+            <th>通过题数</th>
+            <th>通过率(%)</th>
+            <th>最短成功代码</th>
+            <th>通过关卡列表</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </section>
     <div class="filters">
       <select id="groupFilter">
         <option value="">全部分组</option></select
@@ -71,6 +86,8 @@
         <option value="">全部结果</option>
         <option value="1">成功</option>
         <option value="0">失败</option></select
+      ><select id="levelFilter" title="按关卡">
+        <option value="">全部关卡</option></select
       ><select id="orderFilter">
         <option value="newest">最新</option>
         <option value="oldest">最旧</option>
@@ -119,13 +136,37 @@
           console.error(e);
         }
       }
+      async function loadLevels() {
+        try {
+          const r = await fetch(api("/api/submissions/levels"));
+          if (!r.ok) {
+            console.error("/api/submissions/levels 返回状态", r.status);
+            return; // 404 时直接返回，避免后续报错
+          }
+          const levels = await r.json();
+          if (!Array.isArray(levels)) {
+            console.error("levels 接口返回的不是数组:", levels);
+            return;
+          }
+          const sel = document.getElementById("levelFilter");
+          sel.innerHTML =
+            '<option value="">全部关卡</option>' +
+            levels
+              .map((l) => `<option value="${l}">关卡${l}</option>`)
+              .join("");
+        } catch (e) {
+          console.error(e);
+        }
+      }
       async function loadRecords() {
         const group = document.getElementById("groupFilter").value;
         const success = document.getElementById("successFilter").value;
+        const level = document.getElementById("levelFilter").value;
         const order = document.getElementById("orderFilter").value;
         const qs = new URLSearchParams({ limit: 300, order });
         if (group) qs.append("group_id", group);
         if (success !== "") qs.append("success", success);
+        if (level !== "") qs.append("level", level);
         const r = await fetch(api("/api/submissions?") + qs.toString());
         const data = await r.json();
         const tb = document.querySelector("#recordsTable tbody");
@@ -150,7 +191,42 @@
         });
       }
       document.getElementById("refreshBtn").onclick = loadRecords;
-      loadGroups().then(loadRecords);
+      async function loadGroupStats() {
+        try {
+          const r = await fetch(api("/api/submissions/stats/groups"));
+          if (!r.ok) {
+            console.error("/api/submissions/stats/groups 返回状态", r.status);
+            return;
+          }
+          const stats = await r.json();
+          const tbody = document.querySelector("#groupStatsTable tbody");
+          tbody.innerHTML = "";
+          stats.forEach((s) => {
+            const tr = document.createElement("tr");
+            tr.innerHTML = `<td>${s.group_name}</td><td>${
+              s.pass_level_count
+            }</td><td>${s.success_rate}</td><td>${
+              s.shortest_code_length ?? "-"
+            }</td><td>${s.pass_levels.join(",") || "-"}</td>`;
+            tbody.appendChild(tr);
+          });
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      async function init() {
+        await Promise.all([loadGroups(), loadLevels()]);
+        await Promise.all([loadRecords(), loadGroupStats()]);
+        // 过滤器改变时自动刷新
+        ["groupFilter", "successFilter", "levelFilter", "orderFilter"].forEach(
+          (id) => {
+            document.getElementById(id).addEventListener("change", () => {
+              loadRecords();
+            });
+          }
+        );
+      }
+      init();
     </script>
   </body>
 </html>

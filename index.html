@@ -55,6 +55,17 @@
             <select id="groupSelect" class="group-select">
               <option value="">选择分组...</option>
             </select>
+            <select id="levelSelect" class="level-select" title="选择关卡">
+              <option value="auto" selected>自动(当前)</option>
+              <option value="level0">关卡0</option>
+              <option value="level1">关卡1</option>
+              <option value="level2">关卡2</option>
+              <option value="level3">关卡3</option>
+              <option value="level4">关卡4</option>
+              <option value="level5">关卡5</option>
+              <option value="level6">关卡6</option>
+              <option value="level7">关卡7</option>
+            </select>
             <button type="button" id="startBtn" class="control-btn">
               开始
             </button>
@@ -94,6 +105,8 @@
           </div>
           <div style="margin-top: 8px">
             <a href="/scoreboard.html" target="_blank">查看提交记录榜单</a>
+            &nbsp;|&nbsp;
+            <a href="/featured.html" target="_blank">优秀代码榜</a>
           </div>
         </div>
       </div>
@@ -135,6 +148,34 @@
       window.detectApiBase = detectApiBase;
       let CURRENT_GROUP_ID = null;
       let CURRENT_GROUP_NAME = null;
+      // 暴露到 window 供 main.js 刷新关卡锁
+      Object.defineProperty(window, "CURRENT_GROUP_ID", {
+        get() {
+          return CURRENT_GROUP_ID;
+        },
+        set(v) {
+          CURRENT_GROUP_ID = v;
+        },
+      });
+      Object.defineProperty(window, "CURRENT_GROUP_NAME", {
+        get() {
+          return CURRENT_GROUP_NAME;
+        },
+        set(v) {
+          CURRENT_GROUP_NAME = v;
+        },
+      });
+      // 简单代码清洗：删除仅包含 // 注释行 与 空行
+      function sanitizeCode(raw) {
+        return raw
+          .split(/\r?\n/)
+          .filter((l) => {
+            const t = l.trim();
+            return t && !t.startsWith("//");
+          })
+          .join("\n");
+      }
+      window.sanitizeCode = sanitizeCode;
       async function loadGroups() {
         try {
           const res = await fetch(api("/api/groups"));
@@ -164,6 +205,9 @@
               savedGroupId,
               savedGroupName
             );
+            if (window.__refreshUnlockedLevels) {
+              window.__refreshUnlockedLevels();
+            }
           }
         } catch (e) {
           console.warn("获取分组失败", e);
@@ -176,6 +220,9 @@
           CURRENT_GROUP_ID = e.target.value || null;
           CURRENT_GROUP_NAME =
             e.target.options[e.target.selectedIndex]?.text || null;
+          // 更新到 window（通过 accessor 已自动生效，这里显式赋值一次保持语义清晰）
+          window.CURRENT_GROUP_ID = CURRENT_GROUP_ID;
+          window.CURRENT_GROUP_NAME = CURRENT_GROUP_NAME;
           document.getElementById("currentGroupName").textContent =
             CURRENT_GROUP_NAME || "(未选择)";
 
@@ -192,20 +239,50 @@
             localStorage.removeItem("selectedGroupId");
             localStorage.removeItem("selectedGroupName");
           }
+          // 分组切换后刷新解锁关卡
+          if (window.__refreshUnlockedLevels) {
+            window.__refreshUnlockedLevels();
+          }
         });
       loadGroups();
+      // 关卡选择事件
+      document
+        .getElementById("levelSelect")
+        .addEventListener("change", function () {
+          const v = this.value;
+          if (!window.game || !window.LevelData) return;
+          if (v === "auto") {
+            return; // 不强制切换
+          }
+          // 如果该选项被禁用（未解锁），恢复 auto 并提示
+          if (this.selectedOptions[0] && this.selectedOptions[0].disabled) {
+            alert("该关卡尚未解锁，先通关前一关哦~");
+            this.value = "auto";
+            return;
+          }
+          if (window.LevelData[v]) {
+            // 使用带重置加载，保留代码但重置机器人
+            if (window.game.loadLevelWithReset) {
+              window.game.loadLevelWithReset(window.LevelData[v]);
+            } else if (window.game.loadLevel) {
+              window.game.loadLevel(window.LevelData[v]);
+            }
+          }
+        });
       // Hook: 替换 handleLevelCompletion / 结束逻辑时上报 (在 main.js 中会调用 window.__reportSubmission)
       window.__reportSubmission = async function (payload) {
         if (!CURRENT_GROUP_ID) return; // 未选择分组不记录
         console.log("提交记录开始...", payload);
         try {
+          const rawCode =
+            window.game && window.game.ui ? window.game.ui.getCode() : "";
+          const cleaned = sanitizeCode(rawCode);
           const res = await fetch(api("/api/submissions"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               group_id: Number(CURRENT_GROUP_ID),
-              code:
-                window.game && window.game.ui ? window.game.ui.getCode() : "",
+              code: cleaned,
               success: payload.success ? 1 : 0,
               steps: payload.steps || 0,
               level: payload.level || 0,
@@ -216,6 +293,10 @@
             console.warn("提交记录失败", res.status);
           } else {
             console.log("提交记录成功");
+            if (payload.success && window.__refreshUnlockedLevels) {
+              // 成功通关后后端可能解锁了下一关，立即刷新一次
+              window.__refreshUnlockedLevels();
+            }
           }
         } catch (err) {
           console.error("提交记录异常", err);

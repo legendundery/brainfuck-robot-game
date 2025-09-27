@@ -30,6 +30,7 @@ function loadData() {
       groups: [],
       submissions: [],
       seq: { group: 1, submission: 1 },
+      featuredCodes: [],
       globalSettings: { speed: 500, fastForwardEnabled: false },
     };
   }
@@ -46,6 +47,10 @@ function loadData() {
         group.unlockedLevels = [0]; // 默认解锁关卡0
       }
     });
+    // 迁移：新增 featuredCodes
+    if (!data.featuredCodes) {
+      data.featuredCodes = [];
+    }
     return data;
   } catch (e) {
     console.error("读取数据文件失败，使用空数据", e);
@@ -53,6 +58,7 @@ function loadData() {
       groups: [],
       submissions: [],
       seq: { group: 1, submission: 1 },
+      featuredCodes: [],
       globalSettings: { speed: 500, fastForwardEnabled: false },
     };
   }
@@ -91,6 +97,14 @@ app.get("/api/ping", (req, res) => res.json({ ok: true, time: Date.now() }));
 // -------- Groups API --------
 app.get("/api/groups", (req, res) => {
   res.json(store.groups);
+});
+
+// 获取单个分组（包含 unlockedLevels）
+app.get("/api/groups/:id", (req, res) => {
+  const id = Number(req.params.id);
+  const group = store.groups.find((g) => g.id === id);
+  if (!group) return res.status(404).json({ error: "group not found" });
+  res.json(group);
 });
 
 app.post("/api/groups", (req, res) => {
@@ -151,6 +165,7 @@ app.post("/api/reset-all", (req, res) => {
     groups: [],
     submissions: [],
     seq: { group: 1, submission: 1 },
+    featuredCodes: [],
     globalSettings: { speed: 500, fastForwardEnabled: false },
   };
   persist();
@@ -183,7 +198,7 @@ app.post("/api/submissions", (req, res) => {
     if (group && group.unlockedLevels) {
       const nextLevel = submission.level + 1;
       // 如果下一关存在且尚未解锁，则解锁它
-      if (nextLevel <= 3 && !group.unlockedLevels.includes(nextLevel)) {
+      if (nextLevel <= 7 && !group.unlockedLevels.includes(nextLevel)) {
         group.unlockedLevels.push(nextLevel);
         group.unlockedLevels.sort((a, b) => a - b); // 确保排序
       }
@@ -251,6 +266,41 @@ app.get("/api/submissions/stats/summary", (req, res) => {
   });
 });
 
+// 按分组统计：通过题数 / 总提交数 / 通过率 / 最短成功代码长度 / 成功关卡集合
+app.get("/api/submissions/stats/groups", (req, res) => {
+  const stats = store.groups.map((g) => {
+    const subs = store.submissions.filter((s) => s.group_id === g.id);
+    const successSubs = subs.filter((s) => s.success === 1);
+    const passLevels = [...new Set(successSubs.map((s) => s.level))];
+    const shortestSuccess = successSubs
+      .slice()
+      .sort((a, b) => a.code_length - b.code_length)[0];
+    return {
+      group_id: g.id,
+      group_name: g.name,
+      total_submissions: subs.length,
+      success_submissions: successSubs.length,
+      pass_level_count: passLevels.length,
+      pass_levels: passLevels.sort((a, b) => a - b),
+      success_rate: subs.length
+        ? Number(((successSubs.length / subs.length) * 100).toFixed(2))
+        : 0,
+      shortest_code_length: shortestSuccess
+        ? shortestSuccess.code_length
+        : null,
+    };
+  });
+  res.json(stats);
+});
+
+// 返回已有提交里出现过的关卡列表（或全部已知关卡）
+app.get("/api/submissions/levels", (req, res) => {
+  const levels = [...new Set(store.submissions.map((s) => s.level))].sort(
+    (a, b) => a - b
+  );
+  res.json(levels);
+});
+
 app.get("/api/submissions/:id", (req, res) => {
   const id = Number(req.params.id);
   const row = store.submissions.find((s) => s.id === id);
@@ -258,6 +308,156 @@ app.get("/api/submissions/:id", (req, res) => {
   const group_name = (store.groups.find((g) => g.id === row.group_id) || {})
     .name;
   res.json({ ...row, group_name });
+});
+
+// 删除单条提交记录
+app.delete("/api/submissions/:id", (req, res) => {
+  const id = Number(req.params.id);
+  const before = store.submissions.length;
+  store.submissions = store.submissions.filter((s) => s.id !== id);
+  if (store.submissions.length === before) {
+    return res.status(404).json({ error: "Not found" });
+  }
+  persist();
+  res.json({ deleted: 1 });
+});
+
+// 兼容某些限制 DELETE 的代理：POST /api/submissions/:id/delete
+app.post("/api/submissions/:id/delete", (req, res) => {
+  const id = Number(req.params.id);
+  const before = store.submissions.length;
+  store.submissions = store.submissions.filter((s) => s.id !== id);
+  if (store.submissions.length === before) {
+    return res.status(404).json({ error: "Not found" });
+  }
+  persist();
+  res.json({ deleted: 1, via: "post" });
+});
+
+// -------- Featured Codes (优秀代码榜) API --------
+// 数据结构: { id, author, code, code_length, levels_passed: [number], show_code:boolean, instruction_counts: { [level]: number }, created_at }
+
+function validateFeaturedPayload(body, partial = false) {
+  const err = (msg) => ({ ok: false, msg });
+  if (!partial) {
+    if (!body.author || typeof body.author !== "string")
+      return err("author required");
+    if (typeof body.code !== "string") return err("code required");
+    if (!Array.isArray(body.levels_passed))
+      return err("levels_passed must be array");
+  }
+  if (body.levels_passed && !Array.isArray(body.levels_passed))
+    return err("levels_passed must be array");
+  if (
+    body.levels_passed &&
+    body.levels_passed.some((l) => typeof l !== "number")
+  )
+    return err("levels_passed items must be number");
+  if (body.instruction_counts && typeof body.instruction_counts !== "object")
+    return err("instruction_counts must be object");
+  return { ok: true };
+}
+
+let featuredSeq = 1; // 独立自增（不放进 seq 以免影响旧数据结构）
+if (store.featuredCodes && store.featuredCodes.length) {
+  featuredSeq = Math.max(...store.featuredCodes.map((f) => f.id)) + 1;
+}
+
+// GET 列表 & 排序
+app.get("/api/featured-codes", (req, res) => {
+  const { sort = "levels", order = "desc" } = req.query; // sort: levels|length|instr
+  let list = store.featuredCodes.slice();
+  switch (sort) {
+    case "length":
+      list.sort((a, b) => a.code_length - b.code_length);
+      break;
+    case "instr":
+      // 以总指令数求和排序
+      list.sort((a, b) => sumInstr(a) - sumInstr(b));
+      break;
+    case "levels":
+    default:
+      list.sort((a, b) => b.levels_passed.length - a.levels_passed.length);
+  }
+  if (order === "asc") list.reverse();
+  res.json(list);
+});
+
+// GET 单条
+app.get("/api/featured-codes/:id", (req, res) => {
+  const id = Number(req.params.id);
+  const item = store.featuredCodes.find((f) => f.id === id);
+  if (!item) return res.status(404).json({ error: "Not found" });
+  res.json(item);
+});
+
+function sumInstr(item) {
+  if (!item.instruction_counts) return 0;
+  return Object.values(item.instruction_counts).reduce(
+    (s, v) => s + (Number(v) || 0),
+    0
+  );
+}
+
+// POST 新增
+app.post("/api/featured-codes", (req, res) => {
+  const v = validateFeaturedPayload(req.body);
+  if (!v.ok) return res.status(400).json({ error: v.msg });
+  const {
+    author,
+    code,
+    levels_passed,
+    show_code = true,
+    instruction_counts = {},
+  } = req.body;
+  const item = {
+    id: featuredSeq++,
+    author: author.trim(),
+    code,
+    code_length: code.length,
+    levels_passed: [...new Set(levels_passed)].sort((a, b) => a - b),
+    show_code: !!show_code,
+    instruction_counts,
+    created_at: new Date().toISOString(),
+  };
+  store.featuredCodes.push(item);
+  persist();
+  res.json(item);
+});
+
+// PUT 更新
+app.put("/api/featured-codes/:id", (req, res) => {
+  const id = Number(req.params.id);
+  const item = store.featuredCodes.find((f) => f.id === id);
+  if (!item) return res.status(404).json({ error: "Not found" });
+  const v = validateFeaturedPayload(req.body, true);
+  if (!v.ok) return res.status(400).json({ error: v.msg });
+  const { author, code, levels_passed, show_code, instruction_counts } =
+    req.body;
+  if (author !== undefined) item.author = String(author);
+  if (code !== undefined) {
+    item.code = String(code);
+    item.code_length = item.code.length;
+  }
+  if (levels_passed !== undefined) {
+    item.levels_passed = [...new Set(levels_passed)].sort((a, b) => a - b);
+  }
+  if (show_code !== undefined) item.show_code = !!show_code;
+  if (instruction_counts !== undefined)
+    item.instruction_counts = instruction_counts || {};
+  persist();
+  res.json(item);
+});
+
+// DELETE 单条
+app.delete("/api/featured-codes/:id", (req, res) => {
+  const id = Number(req.params.id);
+  const before = store.featuredCodes.length;
+  store.featuredCodes = store.featuredCodes.filter((f) => f.id !== id);
+  if (store.featuredCodes.length === before)
+    return res.status(404).json({ error: "Not found" });
+  persist();
+  res.json({ deleted: 1 });
 });
 
 // 前端页面快捷路由
