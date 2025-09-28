@@ -1,3 +1,4 @@
+// (移除先前添加的 /api/judge-multi：管理端已采用前端无界面评测，不再需要后端动态加载)
 import express from "express";
 import cors from "cors";
 import morgan from "morgan";
@@ -197,10 +198,10 @@ app.post("/api/submissions", (req, res) => {
     const group = store.groups.find((g) => g.id === submission.group_id);
     if (group && group.unlockedLevels) {
       const nextLevel = submission.level + 1;
-      // 如果下一关存在且尚未解锁，则解锁它
-      if (nextLevel <= 7 && !group.unlockedLevels.includes(nextLevel)) {
+      const MAX_LEVEL = 8; // 与前端 levels.js 的 levelnum 保持同步，如修改请同时调整
+      if (nextLevel <= MAX_LEVEL && !group.unlockedLevels.includes(nextLevel)) {
         group.unlockedLevels.push(nextLevel);
-        group.unlockedLevels.sort((a, b) => a - b); // 确保排序
+        group.unlockedLevels.sort((a, b) => a - b);
       }
     }
   }
@@ -377,9 +378,25 @@ app.get("/api/featured-codes", (req, res) => {
       break;
     case "levels":
     default:
-      list.sort((a, b) => b.levels_passed.length - a.levels_passed.length);
+      // 先按通过关卡数降序，若相同按代码长度升序
+      list.sort((a, b) => {
+        const diff = b.levels_passed.length - a.levels_passed.length;
+        if (diff !== 0) return diff;
+        return a.code_length - b.code_length;
+      });
   }
-  if (order === "asc") list.reverse();
+  if (order === "asc") {
+    if (sort === "levels") {
+      // levels 升序：通过数升序，同通过数时代码长度仍升序
+      list.sort((a, b) => {
+        const diff = a.levels_passed.length - b.levels_passed.length;
+        if (diff !== 0) return diff;
+        return a.code_length - b.code_length;
+      });
+    } else {
+      list.reverse();
+    }
+  }
   res.json(list);
 });
 

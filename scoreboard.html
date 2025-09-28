@@ -113,14 +113,18 @@
     <script>
       const DEFAULT_API_PORT = 3001;
       function detectApiBase() {
-        // 本地开发用 localhost:3001，线上同源
-        if (
-          location.hostname === "localhost" ||
-          location.hostname === "127.0.0.1"
-        ) {
+        // 允许手动覆盖（调试用）
+        if (window.API_BASE_OVERRIDE) return window.API_BASE_OVERRIDE;
+        const host = location.hostname;
+        const isLocal =
+          ["localhost", "127.0.0.1", "::1"].includes(host) ||
+          /^192\.168\./.test(host) ||
+          /^10\./.test(host) ||
+          /^172\.(1[6-9]|2\d|3[0-1])\./.test(host);
+        if (isLocal) {
           return `http://localhost:${DEFAULT_API_PORT}`;
         }
-        return ""; // 线上同源
+        return ""; // 线上：同源（相对路径）
       }
       const API_BASE = detectApiBase();
       const api = (u) => API_BASE + u;

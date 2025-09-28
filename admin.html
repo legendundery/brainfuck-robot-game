@@ -196,10 +196,26 @@
             ><input type="checkbox" id="fcShowCode" checked /> 显示代码</label
           >
           <div style="margin-top: 6px">
+            <button id="fcRunBtn" type="button">运行</button>
             <button id="fcCreateBtn">新增</button>
             <button id="fcUpdateBtn">保存修改</button>
             <button id="fcResetFormBtn">清空表单</button>
           </div>
+          <div
+            id="fcRunStatus"
+            style="
+              margin-top: 10px;
+              padding: 8px;
+              border: 1px solid #ccc;
+              border-radius: 6px;
+              background: #fafafa;
+              font-size: 12px;
+              line-height: 1.4;
+              max-height: 240px;
+              overflow: auto;
+              display: none;
+            "
+          ></div>
         </div>
         <div style="flex: 2; min-width: 400px">
           <h3 style="margin: 4px 0">列表</h3>
@@ -233,17 +249,232 @@
         </div>
       </div>
     </section>
+    <script src="js/levels.js"></script>
     <script>
+      // 轻量级 Brainfuck 评测（不依赖主游戏 / UI / canvas）
+      function headlessJudgeOneLevel(rawCode, levelDef) {
+        if (!levelDef)
+          return { success: false, instruction_count: 0, reason: "无关卡定义" };
+        // 仅保留合法指令
+        const code = (rawCode || "").replace(/[^<>+\-.,\[\]]/g, "");
+        const memory = new Array(30000).fill(0);
+        let ptr = 0;
+        let ip = 0;
+        const loopMap = buildLoopMap(code);
+        const robot = {
+          x: levelDef.startPos.x,
+          y: levelDef.startPos.y,
+          dir: 0, // 与主游戏保持一致
+        };
+        const grid = levelDef.grid;
+        const endX = levelDef.endPos.x;
+        const endY = levelDef.endPos.y;
+        const MAX = 100000;
+        let count = 0;
+        let reachedDuringRun = false; // 曾经过终点（不计成功）
+        let aborted = false; // 指令超限 / 语法错误中断标记
+
+        function frontCell() {
+          let fx = robot.x,
+            fy = robot.y;
+          switch (robot.dir) {
+            case 0:
+              fy--;
+              break;
+            case 1:
+              fx++;
+              break;
+            case 2:
+              fy++;
+              break;
+            case 3:
+              fx--;
+              break;
+          }
+          if (fy < 0 || fy >= grid.length || fx < 0 || fx >= grid[0].length)
+            return 1; // 墙
+          const cell = grid[fy][fx];
+          if (cell === 1) return 1; // 墙
+          if (cell === 3) return 2; // 终点
+          return 0;
+        }
+        function moveForward() {
+          let fx = robot.x,
+            fy = robot.y;
+          switch (robot.dir) {
+            case 0:
+              fy--;
+              break;
+            case 1:
+              fx++;
+              break;
+            case 2:
+              fy++;
+              break;
+            case 3:
+              fx--;
+              break;
+          }
+          if (fy < 0 || fy >= grid.length || fx < 0 || fx >= grid[0].length)
+            return; // 边界
+          if (grid[fy][fx] === 1) return; // 墙
+          robot.x = fx;
+          robot.y = fy;
+          if (robot.x === endX && robot.y === endY) reachedDuringRun = true;
+        }
+
+        while (ip < code.length) {
+          count++;
+          if (count > MAX) {
+            aborted = true;
+            break;
+          }
+          const ins = code[ip];
+          switch (ins) {
+            case ">":
+              ptr = (ptr + 1) % memory.length;
+              break;
+            case "<":
+              ptr = (ptr - 1 + memory.length) % memory.length;
+              break;
+            case "+":
+              memory[ptr] = (memory[ptr] + 1) & 255;
+              break;
+            case "-":
+              memory[ptr] = (memory[ptr] - 1 + 256) & 255;
+              break;
+            case ".": {
+              const v = memory[ptr];
+              if (v === 1) robot.dir = (robot.dir - 1 + 4) % 4; // 左转
+              else if (v === 2) moveForward();
+              else if (v === 3) robot.dir = (robot.dir + 1) % 4; // 右转
+              // 4 => 停留
+              break;
+            }
+            case ",":
+              memory[ptr] = frontCell();
+              break;
+            case "[":
+              if (memory[ptr] === 0) ip = loopMap[ip];
+              break;
+            case "]":
+              if (memory[ptr] !== 0) ip = loopMap[ip];
+              break;
+            default:
+              /* 忽略非法字符(已过滤) */ break;
+          }
+          ip++;
+        }
+        const finalSuccess = !aborted && robot.x === endX && robot.y === endY;
+        let reason = "";
+        if (!finalSuccess) {
+          if (aborted) reason = `指令执行超过上限 ${MAX}`;
+          else if (robot.x !== endX || robot.y !== endY)
+            reason = `程序结束时未停在终点 (最终: ${robot.x},${robot.y} 终点: ${endX},${endY})`;
+        }
+        if (!finalSuccess) {
+          console.warn(
+            `[HeadlessJudge][关卡${levelDef.level}] 失败: ${
+              reason || "未知原因"
+            } | 指令数=${count}${reachedDuringRun ? " | 曾到达终点后离开" : ""}`
+          );
+        }
+        return {
+          success: finalSuccess,
+          instruction_count: count,
+          reachedDuringRun,
+          reason,
+        };
+      }
+
+      function buildLoopMap(code) {
+        const stack = [];
+        const map = {};
+        for (let i = 0; i < code.length; i++) {
+          const c = code[i];
+          if (c === "[") stack.push(i);
+          else if (c === "]") {
+            const j = stack.pop();
+            if (j === undefined) continue; // 不严查
+            map[j] = i;
+            map[i] = j;
+          }
+        }
+        return map;
+      }
+
+      function runMultiLevel(rawCode) {
+        if (!window.LevelData) return { passed: [], instr: {} };
+        const levelnum = window.LevelData.levelnum || 0;
+        const passed = [];
+        const instrCounts = {};
+        const detail = [];
+        for (let lv = 0; lv <= levelnum; lv++) {
+          const def = window.LevelData["level" + lv];
+          if (!def) continue;
+          const r = headlessJudgeOneLevel(rawCode, def);
+          if (r.success) {
+            passed.push(lv);
+            instrCounts[lv] = r.instruction_count;
+          }
+          detail.push({ level: lv, ...r });
+        }
+        return { passed, instrCounts, detail };
+      }
+
+      // 绑定运行按钮（在下方主逻辑初始化前即可）
+      document.addEventListener("DOMContentLoaded", () => {
+        const btn = document.getElementById("fcRunBtn");
+        if (btn) {
+          btn.addEventListener("click", () => {
+            const code = document.getElementById("fcCode").value;
+            if (!code.trim()) return alert("请先填写代码");
+            const panel = document.getElementById("fcRunStatus");
+            panel.style.display = "block";
+            panel.textContent = "评测中...";
+            setTimeout(() => {
+              // 允许UI刷新
+              const { passed, instrCounts, detail } = runMultiLevel(code);
+              document.getElementById("fcLevels").value = passed.join(",");
+              document.getElementById("fcInstr").value = JSON.stringify(
+                instrCounts,
+                null,
+                2
+              );
+              // 渲染结果
+              const lines = [];
+              const okSet = new Set(passed);
+              lines.push(`总关卡: ${detail.length} | 通过: ${passed.length}`);
+              detail.forEach((d) => {
+                lines.push(
+                  d.success
+                    ? `关卡${d.level}: ✅ 指令数=${d.instruction_count}`
+                    : `关卡${d.level}: ❌ ${d.reason || "失败"} (指令数=${
+                        d.instruction_count
+                      })`
+                );
+              });
+              panel.innerHTML =
+                '<pre style="margin:0;white-space:pre-wrap;">' +
+                lines.join("\n") +
+                "</pre>";
+            }, 0);
+          });
+        }
+      });
       const DEFAULT_API_PORT = 3001;
       function detectApiBase() {
-        // 本地开发用 localhost:3001，线上同源
-        if (
-          location.hostname === "localhost" ||
-          location.hostname === "127.0.0.1"
-        ) {
+        if (window.API_BASE_OVERRIDE) return window.API_BASE_OVERRIDE;
+        const host = location.hostname;
+        const isLocal =
+          ["localhost", "127.0.0.1", "::1"].includes(host) ||
+          /^192\.168\./.test(host) ||
+          /^10\./.test(host) ||
+          /^172\.(1[6-9]|2\d|3[0-1])\./.test(host);
+        if (isLocal) {
           return `http://localhost:${DEFAULT_API_PORT}`;
         }
-        return ""; // 线上同源
+        return ""; // 线上：同源
       }
       const API_BASE = detectApiBase();
       function api(url) {

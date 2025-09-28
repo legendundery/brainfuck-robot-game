@@ -362,7 +362,7 @@ class BrainfuckRobotGame {
       this.ui.updateRobotDirection(this.robot.direction);
 
       // 如果是超过指令次数限制，显示弹出窗口提示
-      if (result.message && result.message.includes("超过10000次")) {
+      if (result.message && result.message.includes("超过100000次")) {
         console.warn(result.message); // 弹出窗口提示
       }
 
@@ -472,7 +472,7 @@ class BrainfuckRobotGame {
     this.ui.setStoppedState();
 
     // 如果完成了所有关卡，显示胜利页面
-    if (this.currentLevel >= 7) {
+    if (this.currentLevel >= window.LevelData.levelnum) {
       this.ui.showMessage(`恭喜！完成了所有关卡！`, "success", 5000);
       setTimeout(() => {
         this.showVictoryPage();
@@ -727,7 +727,7 @@ class BrainfuckRobotGame {
 
   // 模拟执行Brainfuck代码
   simulateExecution(code) {
-    const MAX_INSTRUCTIONS = 10000; // 最大指令执行次数
+    const MAX_INSTRUCTIONS = 100000; // 最大指令执行次数
     let instructionCount = 0;
 
     // 创建临时的机器人状态用于模拟
@@ -979,9 +979,9 @@ class BrainfuckRobotGame {
             <div class="victory-overlay">
                 <div class="victory-modal">
                     <h2>🎉 恭喜通关！ 🎉</h2>
-                    <p>你成功完成了所有7个关卡！</p>
+                    <p>你成功完成了所有${this.currentLevel}个关卡！</p>
                     <div class="victory-stats">
-                        <p>关卡完成: 7/7</p>
+                        <p>关卡完成: ${this.currentLevel} / ${this.currentLevel}</p>
                         <p>最终代码长度: ${this.brainfuck.code.length}</p>
                     </div>
                     <div class="victory-buttons">
