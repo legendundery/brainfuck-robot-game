@@ -242,6 +242,16 @@ class BrainfuckRobotGame {
       this.brainfuck.initialize(this.ui.getCode());
     }
 
+    // 单步模式：如果下一条指令是',' 且当前没有输入，提前注入一次传感器（前方格子类型）
+    if (
+      this.brainfuck.instructionPointer < this.brainfuck.code.length &&
+      this.brainfuck.code[this.brainfuck.instructionPointer] === "," &&
+      this.brainfuck.inputBuffer.length === 0
+    ) {
+      const frontCell = this.robot.getFrontCellType();
+      this.brainfuck.addInput(frontCell);
+    }
+
     this.brainfuck.stepExecution();
     this.updateUIStatus();
   }
@@ -625,7 +635,6 @@ class BrainfuckRobotGame {
     // 如果Brainfuck正在等待输入，提供传感器数据
     if (
       this.brainfuck.inputBuffer.length === 0 &&
-      this.brainfuck.isRunning &&
       this.brainfuck.instructionPointer < this.brainfuck.code.length
     ) {
       const nextInstruction =

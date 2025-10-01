@@ -29,6 +29,34 @@
         background: #eef2f7;
         cursor: pointer;
       }
+      /* 加宽“通过关卡”列，便于标签横向排列 */
+      th.levels-col,
+      td.levels-col {
+        width: 300px; /* 可根据需要再调整 */
+      }
+      /* 横向单行滚动显示关卡标签 */
+      .tags-row {
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 4px;
+        overflow-x: auto;
+        max-width: 100%;
+        scrollbar-width: thin;
+        padding-bottom: 2px;
+      }
+      .tags-row::-webkit-scrollbar {
+        height: 6px;
+      }
+      .tags-row::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      .tags-row::-webkit-scrollbar-thumb {
+        background: #bbb;
+        border-radius: 3px;
+      }
+      .tags-row .tag {
+        flex: 0 0 auto;
+      }
       .code-box {
         font-family: monospace;
         white-space: pre-wrap;
@@ -93,7 +121,7 @@
         <tr>
           <th>ID</th>
           <th>提交人</th>
-          <th>通过关卡</th>
+          <th class="levels-col">通过关卡</th>
           <th>通过数</th>
           <th>代码长度</th>
           <th>总指令数</th>
@@ -136,7 +164,7 @@
         list.forEach((item) => {
           const tr = document.createElement("tr");
           // 关卡标签，hover 显示该关卡指令数
-          const tags = item.levels_passed
+          const tagsInner = item.levels_passed
             .map((l) => {
               const instr =
                 item.instruction_counts &&
@@ -146,16 +174,17 @@
               return `<span class="tag" title="关卡${l} 指令数: ${instr}">✓${l}</span>`;
             })
             .join("");
+          const tags = `<div class="tags-row">${tagsInner}</div>`;
           const codeHtml = item.show_code
             ? `<div class='code-box'>${escapeHtml(item.code)}</div>`
             : `<div class='hidden-note'>代码已隐藏</div>`;
           tr.innerHTML = `<td>${item.id}</td><td>${
             item.author
-          }</td><td>${tags}</td><td>${item.levels_passed.length}</td><td>${
-            item.code_length
-          }</td><td>${sumInstr(item)}</td><td>${codeHtml}</td><td>${
-            item.created_at
-          }</td>`;
+          }</td><td class="levels-col">${tags}</td><td>${
+            item.levels_passed.length
+          }</td><td>${item.code_length}</td><td>${sumInstr(
+            item
+          )}</td><td>${codeHtml}</td><td>${item.created_at}</td>`;
           tb.appendChild(tr);
         });
       }
