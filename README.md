@@ -1,4 +1,4 @@
-**此项目只是为了临时使用而创建，[原项目](https://git.bitnp.net/perilousutopia/brainfuck-robot-game)**
+**此项目是网协举办活动临时改造的项目（后端是临时写的），游戏最初参考[原项目](https://git.bitnp.net/perilousutopia/brainfuck-robot-game)**
 
 # Brainfuck 机器人迷宫游戏
 
@@ -19,7 +19,6 @@
 - **输出 1**：机器人左转
 - **输出 2**：机器人前进
 - **输出 3**：机器人右转
-- **输出 4**：机器人不动
 
 ### 传感器输入
 
