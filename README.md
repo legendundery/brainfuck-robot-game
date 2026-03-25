@@ -510,14 +510,6 @@ npm run dev
 - 忽略 JSON 文件变化（避免热重载导致页面刷新）
 - 优化代码预览显示
 
-## 贡献
-
-欢迎提交 Issue 和 Pull Request 来改进这个项目！
-
-## 许可证
-
-MIT License
-
 ---
 
 享受编程的乐趣！ 🚀
