@@ -1,4 +1,4 @@
-**此项目是网协举办活动临时改造的项目（后端是临时写的），游戏最初参考[原项目](https://git.bitnp.net/perilousutopia/brainfuck-robot-game)**
+**此项目是网协举办活动临时改造的项目（后端是临时写的），游戏最初参考[原项目](https://git.bitnp.net/perilousutopia/brainfuck-robot-game)和[前端演示](https://game.uqzjc.cn/bfmaze/)**
 
 # Brainfuck 机器人迷宫游戏
 
